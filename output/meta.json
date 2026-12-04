@@ -1,10 +1,10 @@
 {
   "season": "2026-27",
-  "built_utc": "2026-11-26 17:53",
-  "games": 140,
+  "built_utc": "2026-12-04 16:25",
+  "games": 147,
   "last_complete_round": 14,
-  "games_after_last_complete_round": 0,
-  "data_updated_utc": "2026-11-26 17:15",
+  "games_after_last_complete_round": 7,
+  "data_updated_utc": "2026-12-04 15:16",
   "team_names": {
     "ASV": "LDLC ASVEL",
     "BAR": "FC Barcelona",
