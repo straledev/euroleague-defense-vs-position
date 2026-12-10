@@ -7,6 +7,7 @@ from pathlib import Path
 
 from src.dvp import by_game, check, recent_form, summarize
 from src.load import load_games, load_status
+from src.matchups import next_round, player_form
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "output"
@@ -50,6 +51,16 @@ def main() -> None:
     per_game.round(2).to_csv(OUT / f"dvp_by_game_{args.season}.csv", index=False)
     complete = [r for r in status.get("rounds_complete", []) if isinstance(r, int)]
     last_full = max(complete) if complete else 0
+
+    # this round: players' form and the next fixtures (an API problem never stops the build)
+    player_form(games).to_csv(OUT / f"players_{args.season}.csv", index=False)
+    fixtures_file = OUT / f"next_round_{args.season}.csv"
+    try:
+        fixtures = next_round(args.season, last_full)
+        fixtures.to_csv(fixtures_file, index=False)
+        print(f"Sledece kolo: {fixtures['round'].iloc[0] if len(fixtures) else '-'}, {len(fixtures)} utakmica")
+    except Exception as e:
+        print(f"Raspored sledeceg kola nije preuzet ({e}); ostaje prethodni fajl.")
     meta = {
         "season": args.season,
         "built_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),

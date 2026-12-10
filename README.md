@@ -4,8 +4,6 @@
 
 How many points every EuroLeague team allows to opposing **guards, forwards and centers**, game by game and adjusted for the strength of the players it faced. Updated every day.
 
-**Live dashboard:** [euroleague-defense-vs-position.streamlit.app](https://euroleague-defense-vs-position.streamlit.app)
-
 Built on [euroleague-fantasy-data](https://github.com/straledev/euroleague-fantasy-data), which provides verified box scores and EuroLeague Fantasy positions.
 
 ## The tables
@@ -15,6 +13,8 @@ Built on [euroleague-fantasy-data](https://github.com/straledev/euroleague-fanta
 | [`output/dvp_recent_2026-27.csv`](output/dvp_recent_2026-27.csv) | One team: points allowed to guards, forwards and centers over its last 3, 5 and 10 games, and the position it is weakest against |
 | [`output/dvp_2026-27.csv`](output/dvp_2026-27.csv) | One defending team and one position, whole season |
 | [`output/dvp_by_game_2026-27.csv`](output/dvp_by_game_2026-27.csv) | One game, one defending team, one position (for filters such as last 5 games or home/away) |
+| [`output/next_round_2026-27.csv`](output/next_round_2026-27.csv) | One game of the next round (from the EuroLeague API) |
+| [`output/players_2026-27.csv`](output/players_2026-27.csv) | One player in his team's rotation: minutes and points over his last 5 games and the season |
 | [`output/meta.json`](output/meta.json) | Games included, last complete round, when the data was updated |
 
 ### Recent form: `dvp_recent_2026-27.csv`
@@ -40,6 +40,10 @@ Main columns:
 | `rank` | 1 = weakest defense against that position, by `pts_over_expected` |
 | `pir_allowed`, `pir_over_expected` | The same for PIR |
 | `reb_allowed`, `ast_allowed`, `fg3m_allowed` | Rebounds, assists and made threes allowed per game |
+
+### This round (dashboard)
+
+The **This round** tab takes the next round's fixtures and shows, for every team, how the opponent's defense does against each position, plus the players with the best and worst matchups. A player's projection is his usual scoring (60% last 5 games, 40% season) times 1 + *trust* × the opponent's figure for his position; *trust* is a slider (default 50%), because recent defensive form is partly noise.
 
 ## Method
 
@@ -70,13 +74,6 @@ The underlying dataset verifies every game against the official final score befo
 pip install -r requirements.txt
 python -m pytest
 python -m src.build --season 2026-27
-```
-
-Dashboard:
-
-```bash
-pip install streamlit
-streamlit run app/streamlit_app.py
 ```
 
 The data is read straight from GitHub. To use a local clone of the dataset instead, set `EL_DATA_DIR` to its `data` folder.

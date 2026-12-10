@@ -7,11 +7,15 @@ updates every day.
 import json
 from pathlib import Path
 
+import sys
+
 import pandas as pd
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "output"
+sys.path.insert(0, str(ROOT))
+from src.matchups import matchup_index, player_matchups  # noqa: E402
 SEASON = "2026-27"
 POSITIONS = ["Guard", "Forward", "Center"]
 WINDOWS = [3, 5, 10]
@@ -27,6 +31,15 @@ def load():
     by_game = pd.read_csv(OUT / f"dvp_by_game_{SEASON}.csv")
     meta = json.loads((OUT / "meta.json").read_text(encoding="utf-8"))
     return recent, season, by_game, meta
+
+
+@st.cache_data(ttl=3600)
+def load_round():
+    """Next fixtures and players' form; empty tables if the build hasn't made them yet."""
+    fx, pl = OUT / f"next_round_{SEASON}.csv", OUT / f"players_{SEASON}.csv"
+    fixtures = pd.read_csv(fx) if fx.exists() else pd.DataFrame(columns=["round", "home", "away", "date"])
+    players = pd.read_csv(pl) if pl.exists() else pd.DataFrame()
+    return fixtures, players
 
 
 def shade(col: pd.Series) -> list[str]:
@@ -74,8 +87,70 @@ for col, pos in zip((c1, c2, c3), POSITIONS):
     col.metric(f"Weakest vs {LABEL[pos].lower()}", r["team_name"],
                f"{r[f'{pos.lower()}_pct']:+.0f}% vs league average", delta_color="inverse")
 
-tab_form, tab_team, tab_season, tab_method = st.tabs(
-    ["Recent form", "Team detail", "Season (opponent-adjusted)", "Method"])
+tab_round, tab_form, tab_team, tab_season, tab_method = st.tabs(
+    ["This round", "Recent form", "Team detail", "Season (opponent-adjusted)", "Method"])
+
+# ---------------------------------------------------------------- this round
+with tab_round:
+    fixtures, players = load_round()
+    if fixtures.empty or players.empty:
+        st.info("The next round's fixtures aren't available yet. They are fetched with the daily update.")
+    else:
+        index = matchup_index(recent)
+        pct = index.pivot(index="defense", columns="position", values="pct")
+        team = lambda c: names.get(c, c)
+        rnd = int(fixtures["round"].iloc[0])
+        when = pd.to_datetime(fixtures["date"], errors="coerce", utc=True).dropna()
+        days = (f" · {when.min():%d.%m.}" + (f"–{when.max():%d.%m.}" if when.max().date() != when.min().date() else "")
+                if len(when) else "")
+        st.subheader(f"Round {rnd}{days} · {len(fixtures)} games")
+
+        # ---- every team's attack against the opponent's defense, by position
+        st.markdown("**Matchups by game.** For each team: how the **opponent's defense** does against "
+                    "each position over its last 3/5/10 games. **Red** = the opponent allows that position "
+                    "more than an average team (a good spot), **blue** = less.")
+        rows = []
+        for f in fixtures.itertuples():
+            for att, dfn, where in ((f.home, f.away, "home"), (f.away, f.home, "away")):
+                r = {"Game": f"{team(f.home)} – {team(f.away)}", "Team": f"{team(att)} ({where})"}
+                for p in POSITIONS:
+                    r[LABEL[p]] = pct.loc[dfn, p] if dfn in pct.index else float("nan")
+                best = max(POSITIONS, key=lambda p: r[LABEL[p]] if pd.notna(r[LABEL[p]]) else -1e9)
+                r["Best spot"] = LABEL[best]
+                rows.append(r)
+        grid = pd.DataFrame(rows)
+        pos_cols = [LABEL[p] for p in POSITIONS]
+        st.dataframe(grid.style.apply(shade_pct, subset=pos_cols).format({c: "{:+.0f}%" for c in pos_cols}),
+                     hide_index=True, width="stretch", height=38 * len(grid) + 40)
+
+        # ---- players
+        st.markdown("**Player matchups.** Projected points = the player's usual scoring "
+                    "(60% last 5 games, 40% season) adjusted by the opponent's figure for his position.")
+        c1, c2, c3, c4 = st.columns([2, 1.2, 1.4, 1.4])
+        pos_pick = c1.multiselect("Positions", POSITIONS, default=POSITIONS, format_func=lambda p: LABEL[p])
+        min_min = c2.slider("Min. minutes (last 5)", 0, 30, 15)
+        weight = c3.slider("Trust in defense form", 0, 100, 50, step=10, format="%d%%",
+                           help="0% = ignore the opponent, 100% = use its full % above/below average. "
+                                "Recent defensive form is partly noise, so 50% is the default.")
+        order = c4.radio("Show", ["Best matchups", "Worst matchups"], horizontal=False)
+
+        pm = player_matchups(players, fixtures, index, weight / 100)
+        pm = pm[pm["position"].isin(pos_pick) & (pm["min_l5"] >= min_min)]
+        pm = pm.sort_values("gain", ascending=(order == "Worst matchups")).head(25)
+        table = pd.DataFrame({
+            "Player": pm["player"], "Team": pm["team"].map(team), "Pos": pm["position"].map(LABEL),
+            "Opponent": pm["opponent"].map(team) + pm["home"].map({True: " (H)", False: " (A)"}),
+            "Min L5": pm["min_l5"], "Pts L5": pm["pts_l5"], "Pts season": pm["pts_season"],
+            "Opp vs pos": pm["opp_pct"], "Projected": pm["projected"], "Change": pm["gain"],
+        })
+        st.dataframe(
+            table.style.apply(shade_pct, subset=["Opp vs pos"])
+                 .format({"Min L5": "{:.1f}", "Pts L5": "{:.1f}", "Pts season": "{:.1f}",
+                          "Opp vs pos": "{:+.0f}%", "Projected": "{:.1f}", "Change": "{:+.1f}"}),
+            hide_index=True, width="stretch", height=38 * len(table) + 40)
+        st.caption("Players who didn't play in any of their team's last 3 games are left out "
+                   "(injured, cut or out of the rotation). This is a matchup guide, not a full prediction: "
+                   "it doesn't know about injuries, minutes changes or blowouts.")
 
 # ---------------------------------------------------------------- recent form
 with tab_form:
@@ -203,6 +278,12 @@ the three windows are averaged, and the position furthest above average is shown
 **Opponent adjustment (season tab).** Each player's expected points are his points per minute in his
 *other* games this season, times his minutes in this game, pulled towards the position average when
 he has played little.
+
+**This round.** The next round's fixtures come from the EuroLeague API. For every player still in his
+team's rotation (minutes in at least one of the team's last 3 games), his usual scoring is 60% his last
+5 games and 40% his season average. That is multiplied by 1 + *trust* × the opponent's figure for his
+position (the same figure as *Weakest vs*). With the default 50% trust, a defense that allows guards 20%
+more than average raises a guard's projection by 10%.
 
 **Caution.** After about 10 games per team, differences of 2–3 points can still be noise.
 
